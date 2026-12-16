@@ -14,7 +14,7 @@ The rendering engine ships with the plugin — **fully offline** · no document 
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![GitHub release](https://img.shields.io/github/v/release/BioAIEvolu/dsh-md-studio)](https://github.com/BioAIEvolu/dsh-md-studio/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.2.2--rc.5-blue)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-blue)](https://github.com/deepseek-ai/deepseek-harness)
 [![中文文档](https://img.shields.io/badge/docs-中文-green)](README.md)
 [![Issues](https://img.shields.io/github/issues/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/issues)
 [![Discussions](https://img.shields.io/github/discussions/BioAIEvolu/dsh-md-studio?style=flat-square)](https://github.com/BioAIEvolu/dsh-md-studio/discussions)
@@ -58,7 +58,7 @@ DeepSeek Harness's right-sidebar preview is great — except ` ```mermaid ` bloc
 
 ## 🚀 Install
 
-> Requires DeepSeek Harness `0.2.2-rc.5+` (validated on 0.2.2-rc.5; see [Compatibility](#️-compatibility))
+> Requires DeepSeek Harness `0.3.0-rc.2+` (validated on 0.3.0-rc.2; see [Compatibility](#️-compatibility))
 
 **Option 1 · In-app plugin market (dshmarket)** — search `dsh-md-studio`.
 
@@ -86,7 +86,7 @@ Try [docs/demo.md](docs/demo.md) — a document covering every feature.
 
 ## 🧠 How it works
 
-No DOM scanning, no floating panel: the plugin registers on DSH's **official document-preview slot** and takes over the official Markdown key with higher priority.
+The document preview registers on DSH's **official document-preview slot** and takes over the official Markdown key with higher priority. In chat, the plugin uses the official **`conversation.chat.markdown.fence` HOC slot** to render language-tagged fences (the official code block stays while a message streams). A controlled DOM fallback remains only for unlabeled legacy fences and Markdown surfaces without a `renderCode` delegate; fences owned by the official slot are excluded so nothing renders twice.
 
 ```mermaid
 flowchart LR
@@ -102,15 +102,15 @@ flowchart LR
     I --> O[Right sidebar tab]
 ```
 
-File reading, paging, reload and lifecycle remain DSH's job — the plugin only draws. Slot takeover is verified live via DSH Inspect: this plugin `active: true`, the official Markdown occupant yields.
+File reading, paging, reload and lifecycle remain DSH's job — the plugin only draws. Live DSH Inspect verifies the document key takeover and the `conversation.chat.markdown.fence` occupant.
 
 ## ✅ Quality
 
-`node test/browser.mjs` loads the exact shipped bundle in a real Chromium with networking blocked (asserts **zero network requests, zero page errors**): 4 diagram types with visible labels, auto-repair, GFM, math, highlighting, toggles, fullscreen, SVG download, theme re-render, broken-diagram isolation, XSS sanitization, rapid file switching and disposal. Full list in the [Chinese README](README.md#-质量保障).
+`node test/browser.mjs` loads the exact shipped bundle in a real Chromium with networking blocked (asserts **zero network requests, zero page errors**): 4 diagram types with visible labels, auto-repair, GFM, math, highlighting, toggles, fullscreen, SVG download, theme re-render, broken-diagram isolation, XSS sanitization, rapid file switching, disposal, plus the DSH 0.3 chat fence slot (Mermaid / SVG / math, streaming fallback, `useTheme`, and no double rendering through the DOM fallback). Full list in the [Chinese README](README.md#-质量保障).
 
 ## ⚠️ Compatibility
 
-- Built for **DSH `0.2.2-rc.5`** (validated on 0.2.2-rc.5) (`engines.dsh: >=0.2.2-rc.5 <0.3.0-0`); other versions unverified — open an issue if the slot API changes
+- Built for **DSH `0.3.0-rc.2`** (validated on 0.3.0-rc.2) (`engines.dsh: ^0.3.0-rc.2`); DSH 0.2.x is outside this release's declared range
 - Limits: 2M chars per document, 50k chars / 2000 lines / 2000 edges per diagram
 - Sanitized Mermaid output: diagram interactions and external references are disabled
 

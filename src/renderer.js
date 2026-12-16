@@ -36,7 +36,7 @@ function nextIdle() {
     else setTimeout(resolve, 0);
   });
 }
-export const diagnostics = { version: '1.3.17', active: false, documents: 0, diagrams: 0, repaired: 0, widgets: 0, math: 0, errors: 0 };
+export const diagnostics = { version: '1.4.0', active: false, documents: 0, diagrams: 0, repaired: 0, widgets: 0, math: 0, errors: 0 };
 
 function mathPlugin(md) {
   md.inline.ruler.before('escape', 'studio_math', (state, silent) => {
@@ -569,6 +569,22 @@ function diagramCard(pre, dark, ownerSignal) {
   });
   return { card, done: queue, dispose: () => controller.abort() };
 }
+/** Mount a Mermaid card for a chat fence layer; returns its disposer. */
+export function mountDiagramCard(host, source, dark) {
+  if (!host) return () => {};
+  const controller = new AbortController();
+  const pre = document.createElement('pre');
+  pre.className = 'mds-diagram-source';
+  const code = document.createElement('code');
+  code.textContent = String(source || '').trim();
+  pre.append(code);
+  const holder = document.createElement('div');
+  holder.style.display = 'contents';
+  holder.append(pre);
+  const result = diagramCard(pre, dark, controller.signal);
+  host.replaceChildren(holder);
+  return () => { controller.abort(); result.dispose(); host.replaceChildren(); };
+}
 export function mountMarkdown(root, text, { documentPath, dark = false, openFile, resourceAddress } = {}) {
   const controller = new AbortController(); const { signal } = controller;
   root.classList.add('mds-document'); root.dataset.mdsVersion = diagnostics.version;
@@ -644,17 +660,33 @@ const MERMAID_TYPES = new Set([
   'c4Container', 'c4Component', 'c4Dynamic', 'c4Deployment', 'block',
   'packet', 'architecture-beta', 'sankey-beta', 'xychart-beta', 'zenuml',
 ]);
-const MERMAID_LANG_RE = /^language-(?:mermaid|mermaidjs|mmd)$/i;
+const MERMAID_FENCE_LANGS = new Set(['mermaid', 'mermaidjs', 'mmd']);
+const MATH_FENCE_LANGS = new Set(['math', 'latex', 'tex']);
+const RESERVED_FENCE_LANGS = new Set(['math', 'diff', 'patch']);
+const LANGUAGE_LABEL_RE = /^[A-Za-z0-9+#._-]{1,24}$/;
+const NON_LANGUAGE_LABELS = /^(?:code|text|plain|plaintext|snippet|codeblock|code-block)$/i;
 function diagramTypeOf(source) {
   const m = /^\s*([A-Za-z][\w-]*)/.exec(source || '');
   return m ? m[1] : '';
 }
+// DSH 0.3 CodeBlock keeps the fence language in its banner. Highlightable
+// languages show their real name there; unsupported ones (mermaid, tex, ...)
+// show a localized placeholder, which must fall back to content sniffing.
+function codeBlockLanguage(code) {
+  const classes = Array.from(code.classList || []);
+  const marked = classes.find((n) => /^language-/i.test(n));
+  if (marked) return marked.slice('language-'.length).toLowerCase();
+  const block = code.closest?.('.md-code-block');
+  if (!block) return undefined;
+  const label = (block.querySelector?.('[data-code-block-banner] span, [data-code-block-banner] [data-text-interaction-exclude]')?.textContent || '').trim();
+  if (!label || !LANGUAGE_LABEL_RE.test(label) || NON_LANGUAGE_LABELS.test(label)) return undefined;
+  return label.toLowerCase();
+}
 function isMermaidCodeBlock(code) {
   const pre = code?.closest?.('pre');
   if (!pre) return false;
-  const classes = Array.from(code.classList || []);
-  if (classes.some((n) => MERMAID_LANG_RE.test(n))) return true;
-  if (classes.some((n) => /^language-/i.test(n))) return false;
+  const language = codeBlockLanguage(code);
+  if (language !== undefined) return MERMAID_FENCE_LANGS.has(language);
   return MERMAID_TYPES.has(diagramTypeOf((code.textContent || '').trim()));
 }
 
@@ -663,14 +695,24 @@ const CHAT_STABLE_MS = 400;
 let chatSignal = null;
 
 function isInsideExcluded(el) {
-  return !!el.closest?.('.mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget, .mds-math');
+  return !!el.closest?.('.mds-diagram, [data-mds-root], .dsh-mmd, .dsh-mds-mmd, .mds-widget, .mds-math, [data-slot="conversation.chat.markdown.fence"], [data-dsh-plugin="diagrams"], .dsh-diagrams-figure');
 }
 /** Lenient widget match: a code block whose content is an inline SVG document,
  *  regardless of fence language (models often omit it). */
 const isSvgSource = (t) => /^\s*<svg[\s>]/i.test(String(t || ''));
+/** Card a language-bearing chat fence should render through the official
+ *  `conversation.chat.markdown.fence` slot; undefined keeps the built-in code
+ *  block (and lets inner layers, such as the built-in math layer, run). */
+export function classifyFence(lang, source) {
+  const language = String(lang || '').toLowerCase();
+  if (RESERVED_FENCE_LANGS.has(language)) return undefined;
+  if (isSvgSource(source)) return 'widget';
+  if (MERMAID_FENCE_LANGS.has(language)) return 'diagram';
+  if (language === 'latex' || language === 'tex') return 'math';
+  return undefined;
+}
 
 // ── Chat math detection ──────────────────────────────────────────────
-const MATH_LANG_RE = /^language-(?:math|latex|tex)$/i;
 /** Heuristics ported from dsh-TUI: avoid treating prices/shell vars/prose as math. */
 function looksLikeMath(text) {
   const t = String(text || '').trim();
@@ -698,9 +740,8 @@ function looksLikeMath(text) {
 function isMathCodeBlock(code) {
   const pre = code?.closest?.('pre');
   if (!pre) return false;
-  const classes = Array.from(code.classList || []);
-  if (classes.some((n) => MATH_LANG_RE.test(n))) return true;
-  if (classes.some((n) => /^language-/i.test(n))) return false;
+  const language = codeBlockLanguage(code);
+  if (language !== undefined) return MATH_FENCE_LANGS.has(language);
   return looksLikeMath(code.textContent || '');
 }
 
@@ -720,19 +761,30 @@ function disposeChat(code) {
   }
   chatEntries.delete(code);
 }
+/** Build a sanitized SVG widget card, detached from any code block. */
+function buildWidgetCard(source, titleText = '') {
+  const clean = DOMPurify.sanitize(source, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'foreignObject'] });
+  if (!/<svg[\s>]/i.test(clean)) return null;
+  const declared = String(titleText || '').replace(/[<>&]/g, '').trim().slice(0, 80);
+  const title = declared || (clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/[<>&]/g, '').trim().slice(0, 80);
+  const card = document.createElement('section'); card.className = 'mds-widget'; card.dataset.state = 'ok';
+  const bar = document.createElement('div'); bar.className = 'mds-widget-title';
+  const label = document.createElement('span'); label.className = 'mds-widget-label'; label.textContent = title || '图表';
+  bar.append(label);
+  const body = document.createElement('div'); body.className = 'mds-widget-body'; body.innerHTML = clean;
+  const svg = body.querySelector('svg');
+  card.append(bar, body);
+  return { card, bar, svg };
+}
 /** Build a themed widget card for a model-authored SVG (chat side). */
 function widgetCardFromCode(code, dark) {
   const pre = code.closest('pre');
   if (!pre) return null;
   const source = (code.textContent || '').trim();
-  const clean = DOMPurify.sanitize(source, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'foreignObject'] });
-  if (!/<svg[\s>]/i.test(clean)) return null;
-  const title = (clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/[<>&]/g, '').trim().slice(0, 80);
-  const card = document.createElement('section'); card.className = 'mds-widget'; card.dataset.state = 'ok';
-  const bar = document.createElement('div'); bar.className = 'mds-widget-title'; bar.textContent = title || '图表';
-  const body = document.createElement('div'); body.className = 'mds-widget-body'; body.innerHTML = clean;
-  const svg = body.querySelector('svg');
-  pre.before(card); pre.hidden = true; card.append(bar, body, pre);
+  const built = buildWidgetCard(source);
+  if (!built) return null;
+  const { card, bar, svg } = built;
+  pre.before(card); pre.hidden = true; card.append(pre);
   if (svg) { prepareSvg(svg); ensureSvgTextContrast(svg); }
   const entry = chatEntries.get(code);
   if (svg && entry) {
@@ -746,12 +798,32 @@ function widgetCardFromCode(code, dark) {
   diagnostics.widgets++;
   return card;
 }
+/** Mount an SVG widget card for a chat fence layer; returns its disposer. */
+export function mountWidgetCard(host, source, title) {
+  if (!host) return () => {};
+  const text = String(source || '').trim();
+  const built = buildWidgetCard(text, title);
+  if (!built) {
+    const fallback = document.createElement('pre');
+    fallback.className = 'mds-fence-fallback';
+    fallback.textContent = text;
+    host.replaceChildren(fallback);
+    return () => host.replaceChildren();
+  }
+  const { card, bar, svg } = built;
+  const controller = new AbortController();
+  host.replaceChildren(card);
+  if (svg) {
+    prepareSvg(svg);
+    ensureSvgTextContrast(svg);
+    addWidgetControls(bar, svg, controller.signal);
+  }
+  diagnostics.widgets++;
+  return () => { controller.abort(); host.replaceChildren(); };
+}
 
-/** Build a math formula card for chat-side code blocks. */
-function mathCardFromCode(code, dark) {
-  const pre = code.closest('pre');
-  if (!pre) return null;
-  const source = (code.textContent || '').trim();
+/** Build a KaTeX formula card detached from any code block. */
+function buildMathCard(source) {
   const card = document.createElement('section');
   card.className = 'mds-math';
   card.dataset.state = 'ok';
@@ -809,11 +881,25 @@ function mathCardFromCode(code, dark) {
   });
 
   bar.append(label, toggle);
-  pre.before(card);
-  card.append(bar, pane, errorPane, pre);
-  pre.hidden = true;
+  card.append(bar, pane, errorPane);
   diagnostics.widgets++;
   return card;
+}
+/** Build a math formula card for chat-side code blocks. */
+function mathCardFromCode(code, dark) {
+  const pre = code.closest('pre');
+  if (!pre) return null;
+  const source = (code.textContent || '').trim();
+  const card = buildMathCard(source);
+  pre.before(card); card.append(pre); pre.hidden = true;
+  return card;
+}
+/** Mount a math card for a chat fence layer; returns its disposer. */
+export function mountMathCard(host, source) {
+  if (!host) return () => {};
+  const card = buildMathCard(String(source || '').trim());
+  host.replaceChildren(card);
+  return () => { host.replaceChildren(); };
 }
 
 export function watchMermaid(target, { getDark = () => false } = {}) {
@@ -821,8 +907,10 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
   if (!chatSignal || chatSignal.signal.aborted) chatSignal = new AbortController();
   const schedule = (code) => {
     const entry = chatEntries.get(code) || {};
+    const text = (code.textContent || '').trim();
+    if (!text) { disposeChat(code); return; }
     if (entry.timer) clearTimeout(entry.timer);
-    entry.text = (code.textContent || '').trim();
+    entry.text = text;
     entry.timer = setTimeout(() => {
       entry.timer = null;
       if (!code.isConnected || isInsideExcluded(code)) { disposeChat(code); return; }
@@ -887,6 +975,7 @@ export function watchMermaid(target, { getDark = () => false } = {}) {
   });
   observer.observe(target, { childList: true, subtree: true, characterData: true });
   target.querySelectorAll('pre > code').forEach(code => {
+    if (isInsideExcluded(code)) return;
     if (isMermaidCodeBlock(code) || isSvgSource(code.textContent) || isMathCodeBlock(code)) schedule(code);
   });
   const rebuildAll = () => {

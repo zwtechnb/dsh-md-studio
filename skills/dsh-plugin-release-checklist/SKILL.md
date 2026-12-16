@@ -18,13 +18,13 @@ metadata:
 
 **核对命令**：
 ```powershell
-dsh --version                                   # 实测内核（如 0.2.2-rc.5）
+dsh --version                                   # 实测内核（如 0.3.0-rc.2）
 node -e "console.log(require('./package.json').engines.dsh)"   # 当前声明
 ```
 
 **判定**：
 - 声明下限 == 实测版本 → ✅ 可以发布
-- 声明下限低于实测版本（如声明 `>=0.2.0-rc.2` 而实测 `0.2.2-rc.5`）→ ❌ 夸大的兼容范围，必须收紧
+- 声明下限低于实测版本（如声明 `>=0.2.2-rc.5` 而实测 `0.3.0-rc.2`）→ ❌ 夸大的兼容范围，必须收紧
 - 声明下限高于实测版本 → ⚠️ 无法在本机验证，要么降回实测版本，要么在目标版本上真实验证后再发布
 
 **全部载体必须一致**（漏一个就会对外出现两种口径）：
@@ -273,7 +273,7 @@ for (const a of [{ version: '<版本>', publishTimestamp: <npm时间戳> }]) {
     version: a.version,
     publishTimestamp: a.publishTimestamp,
     source: { type: 'npm', registry: 'https://registry.npmjs.org/' },
-    engines: { dsh: '>=0.2.2-rc.5 <0.3.0-0' },  // 必须与 package.json 逐字一致
+    engines: { dsh: '^0.3.0-rc.2' },  // 必须与 package.json 逐字一致
   });
 }
 plugin.versions.sort((x, y) => y.publishTimestamp - x.publishTimestamp);

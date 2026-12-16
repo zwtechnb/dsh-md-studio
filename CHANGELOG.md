@@ -2,6 +2,17 @@
 
 本项目所有显著变更都记录在此文件中。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循语义化版本。
 
+## [1.4.0] - 2026-12-16
+
+### 适配
+
+- **支持 DSH 0.3.0-rc.2**：`engines.dsh` 改为 `^0.3.0-rc.2`，`engines.node` 对齐为 `^24.22.3 || >=26.13.1`；客户端和测试运行时升级到 React 19.3.1。
+- **聊天围栏改用官方 `conversation.chat.markdown.fence` HOC 槽位**：Mermaid、SVG 组件和 `tex`/`latex` 公式围栏由槽位按语言渲染；流式输出期间保留官方代码块，落定后再渲染卡片。内置 `math` / `diff` / `patch` 语言层交还官方，不重复接管。
+- **无语言标记兜底保留**：没有语言标记的 SVG/公式围栏，以及不提供 `renderCode` 委托的 Markdown 视图，继续走受控 DOM 兜底；已由 fence 槽位托管或由其他图表插件渲染的块会被排除，避免重复渲染。
+- **主题读取**：围栏卡片优先使用 slot 的标准 `useTheme` prop，缺失时再回退到 `data-ds-dark-theme` 观察器；文档预览保持原有主题兼容路径。
+- **代码块语言识别**：兜底观察器适配 DSH 0.3 的 CodeBlock DOM（语言在 header、正文为 Shiki span、未知语言显示本地化占位符），避免把普通代码块误判成图表。
+- 新增聊天 fence 槽位、流式回退、SVG/公式卡片和保留语言直通的浏览器回归测试；CI 固定 Node 24.22.3。
+
 ## [1.3.17] - 2026-12-10
 
 ### 变更

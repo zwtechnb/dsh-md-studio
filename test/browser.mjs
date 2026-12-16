@@ -72,6 +72,8 @@ const registration = await page.evaluate(() => {
   const mod = window.__registration.factory(spec => { if (spec === 'react') return window.__testReact; throw new Error('Undeclared module '+spec); });
   window.__effects = [];
   window.__slot = null;
+  window.__fenceLayer = null;
+  window.__fenceLayers = [];
   window.__chat = document.createElement('div');
   window.__chat.id = 'initial-chat';
   window.__chat.style.width = '420px';
@@ -80,18 +82,47 @@ const registration = await page.evaluate(() => {
   window.__chat.appendChild(preexisting);
   document.body.appendChild(window.__chat);
   const ctx = { get(name) { return name === 'sidebarRight' ? { openResource: url => { window.__opened = url; } } : undefined; }, effect(fn) { const d = fn(); if (typeof d === 'function') window.__effects.push(d); return d; }, slots: {
-    inject(name, fn) { if (name !== 'sidebar.right.tab.document') throw new Error('Wrong slot '+name); const d = fn(); window.__effects.push(d); return d; },
-    register(options, component) { window.__slot = {options,component}; return () => { window.__slot = null; }; }
+    inject(name, fn) { if (name !== 'sidebar.right.tab.document' && name !== 'conversation.chat.markdown.fence') throw new Error('Wrong slot '+name); const d = fn(); window.__effects.push(d); return d; },
+    register(options, component) {
+      if (options.name === 'conversation.chat.markdown.fence') {
+        const entry = {options,component};
+        window.__fenceLayers.push(entry);
+        if (!window.__fenceLayer) window.__fenceLayer = entry;
+        return () => {
+          const index = window.__fenceLayers.indexOf(entry);
+          if (index >= 0) window.__fenceLayers.splice(index, 1);
+          if (window.__fenceLayer === entry) window.__fenceLayer = window.__fenceLayers[0] ?? null;
+        };
+      }
+      window.__slot = {options,component};
+      return () => { window.__slot = null; };
+    }
   }};
   mod.apply(ctx);
   window.__root = window.__testCreateRoot(document.querySelector('#preview'));
   window.__render = (text, eof = true) => window.__root.render(window.__testReact.createElement(window.__slot.component, {
     content: {kind:'text', text, pages:[], eof}, resourceAddress:'dsh-resource://file/session/test-session/demo.md', useResource: () => ({value:{absolutePath:'D:/demo.md'}})
   }));
+  const fenceHost = document.createElement('div');
+  fenceHost.id = 'fence-test';
+  fenceHost.setAttribute('data-slot', 'conversation.chat.markdown.fence');
+  document.body.appendChild(fenceHost);
+  window.__fenceRoot = window.__testCreateRoot(fenceHost);
+  window.__fenceChildren = window.__testReact.createElement('pre', { 'data-fence-fallback': '1' }, 'fence fallback');
+  window.__renderFence = (props) => window.__fenceRoot.render(window.__testReact.createElement(window.__fenceLayer.component, {
+    children: window.__fenceChildren,
+    ...props,
+  }));
   return { id: window.__registration.id, options: window.__slot.options, status: window.__dshMdStudio };
 });
 assert.equal(registration.id, 'dsh-md-studio');
 assert.equal(registration.options.key, '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown');
+assert.equal(await page.evaluate(() => window.__fenceLayer?.options?.name), 'conversation.chat.markdown.fence', 'chat fence layer registered');
+assert.deepEqual(
+  await page.evaluate(() => window.__fenceLayers.map(layer => ({ key: layer.options.key ?? null, order: layer.options.order ?? 0 }))),
+  [{ key: 'mermaid', order: -100 }, { key: 'mermaidjs', order: -100 }, { key: 'mmd', order: -100 }, { key: null, order: 0 }],
+  'Mermaid layers are explicit and outermost, with a wildcard fallback layer',
+);
 const sample = `# 原生右侧 Markdown 预览验证\n\n[相对链接](docs/other.md#L2)\n\n| 项目 | 状态 |\n|---|---|\n| 离线图表 | 是 |\n\n- [x] 已完成\n- [ ] 待完成\n\n脚注示例[^one]\n\n[^one]: 说明正文\n\n质能关系 $E=mc^2$。\n\n$$\ne^{i\\pi}+1=0\n$$\n\n\`\`\`js\nconst answer = 42;\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[打开文件] --> B[右侧预览] --> C[本地渲染]\n\`\`\`\n\n\`\`\`mermaid\nsequenceDiagram\n 用户->>DSH: 打开 Markdown\n DSH-->>用户: 显示图表\n\`\`\`\n\n\`\`\`mermaid\ngantt\n title 验证计划\n dateFormat YYYY-MM-DD\n section 验证\n 渲染 :done, a1, 2026-10-08, 1d\n\`\`\`\n\n\`\`\`mermaid\npie title 能力\n "文档" : 60\n "图表" : 40\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n W2[Codex / Claude Code / KimiCode / OpenCode (ACP)] --> W1[DSH Native]\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n A[事实层<br/>每次唤醒采样] --> B[分类层<br/>TcpFailed 只留"关联在+拒连/超时"]\n\`\`\`\n`;
 await page.evaluate(text => window.__render(text), sample);
 await page.waitForSelector('.mds-document[data-state="ready"]', {timeout:60000});
@@ -177,6 +208,72 @@ await page.waitForSelector('.mds-document[data-state="ready"]', { timeout: 60000
 assert.equal(await page.locator('[data-mds-root] .mds-diagram[data-state="ok"] svg').count(), 4, 'actual demo must render all four diagrams');
 assert.ok((await page.locator('[data-mds-root] .mds-diagram').first().locator('svg').textContent()).includes('打开 Markdown 文件'));
 await page.screenshot({ path: resolve(root, 'test/artifacts/user-demo-dark.png'), fullPage: true });
+// --- v1.4: official chat fence slot (DSH 0.3) ---
+await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
+await page.evaluate(code => window.__renderFence({ lang: 'mermaid', code, streaming: false }), 'flowchart LR\n F[围栏层] --> G[渲染成功]');
+await page.waitForSelector('#fence-test .mds-diagram[data-state="ok"] svg', { timeout: 60000 });
+assert.ok((await page.locator('#fence-test .mds-diagram svg').textContent()).replace(/\s+/g, '').includes('围栏层'), 'mermaid fence layer renders its diagram');
+assert.equal(await page.locator('#fence-test .mds-diagram').count(), 1, 'one settled mermaid fence produces one card');
+// Streaming fences must leave the official code block mounted.
+await page.evaluate(code => window.__renderFence({ lang: 'mermaid', code, streaming: true }), 'flowchart LR\n S[流式]');
+await page.waitForSelector('#fence-test [data-fence-fallback]');
+await page.waitForTimeout(700);
+assert.equal(await page.locator('#fence-test .mds-diagram').count(), 0, 'streaming fence stays on the fallback code block and is not touched by the DOM watcher');
+await page.evaluate(code => window.__renderFence({ lang: 'mermaid', code, streaming: false }), 'flowchart LR\n S[流式] --> T[落定]');
+await page.waitForFunction(() => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.textContent.replace(/\s+/g, '').includes('落定');
+}, { timeout: 60000 });
+assert.equal(await page.locator('#fence-test .mds-diagram').count(), 1, 'settled fence replaces the fallback code block exactly once');
+// SVG widget fence; the fence meta supplies the title.
+const fenceSvg = '<svg viewBox="0 0 200 60" width="100%"><title>回退标题</title><rect x="10" y="10" width="180" height="40" fill="#10B981"/><text x="100" y="36" text-anchor="middle" fill="#fff">组件图</text></svg>';
+await page.evaluate(code => window.__renderFence({ lang: 'mds-diagram', code, streaming: false, meta: '围栏组件' }), fenceSvg);
+await page.waitForSelector('#fence-test .mds-widget .mds-widget-body svg', { timeout: 60000 });
+assert.ok(await page.locator('#fence-test .mds-widget-title:has-text("围栏组件")').count(), 'fence meta supplies the widget title');
+assert.equal(await page.locator('#fence-test .mds-diagram').count(), 0, 'switching fence type disposes the previous card');
+// `math` keeps DSH's own fence layer; `tex` uses the plugin's category.
+await page.evaluate(code => window.__renderFence({ lang: 'math', code, streaming: false }), '$$x^2$$');
+await page.waitForSelector('#fence-test [data-fence-fallback]');
+assert.equal(await page.locator('#fence-test .mds-math').count(), 0, 'reserved math fence keeps the built-in path');
+await page.evaluate(code => window.__renderFence({ lang: 'tex', code, streaming: false }), '$$e^{i\\pi}+1=0$$');
+await page.waitForSelector('#fence-test .mds-math .katex', { timeout: 60000 });
+assert.equal(await page.locator('#fence-test .mds-math').count(), 1, 'tex fence renders a math card');
+assert.ok((await page.locator('#fence-test .mds-math .katex').textContent()).includes('e'), 'fence math card renders KaTeX content');
+// The component follows the body theme marker when useTheme is absent (older hosts/tests).
+await page.evaluate(code => window.__renderFence({ lang: 'mermaid', code, streaming: false }), 'flowchart LR\n D[主题] --> E[重绘]');
+await page.waitForFunction(() => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.textContent.replace(/\s+/g, '').includes('重绘');
+}, { timeout: 60000 });
+const fenceLightSvg = await page.locator('#fence-test .mds-diagram[data-state="ok"] svg').evaluate(svg => svg.innerHTML);
+await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
+await page.waitForFunction(previous => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.innerHTML !== previous;
+}, fenceLightSvg, { timeout: 60000 });
+await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
+await page.waitForFunction(previous => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.innerHTML === previous;
+}, fenceLightSvg, { timeout: 60000 });
+// DSH 0.3 slot components receive useTheme; the themed path must win over the DOM marker.
+const useThemeCode = 'flowchart LR\n P[主题属性] --> Q[优先使用]';
+await page.evaluate(code => window.__renderFence({ lang: 'mermaid', code, streaming: false }), useThemeCode);
+await page.waitForFunction(() => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.textContent.replace(/\s+/g, '').includes('主题属性');
+}, { timeout: 60000 });
+const useThemeLightSvg = await page.locator('#fence-test .mds-diagram[data-state="ok"] svg').evaluate(svg => svg.innerHTML);
+await page.evaluate(code => window.__renderFence({
+  lang: 'mermaid',
+  code,
+  streaming: false,
+  useTheme: (selector) => selector({ active: { colorScheme: 'dark' } }),
+}), useThemeCode);
+await page.waitForFunction(previous => {
+  const svg = document.querySelector('#fence-test .mds-diagram[data-state="ok"] svg');
+  return svg && svg.innerHTML !== previous;
+}, useThemeLightSvg, { timeout: 60000 });
 // TODO(v1.3.1): add mds-diagram widget test — the fence + hydration pipeline works
 // (verified via build + manual test) but the test harness needs a proper React
 // re-render sequencing fix for the assertion to be reliable.
@@ -388,7 +485,7 @@ await page.evaluate(() => { window.__root.unmount(); window.__effects.reverse().
 assert.equal(await page.locator('style[data-plugin="dsh-md-studio"]').count(), 0);
 assert.equal(errors.length, 0, JSON.stringify(errors));
 assert.equal(network.length, 0, 'Renderer should make zero network requests: '+JSON.stringify(network));
-const result = {passed:true,browser:await browser.version(),nativeSlot:registration.options.key,svgDiagrams:6,externalRequests:network.length,pageErrors:errors.length,checks:['GFM table','task lists','footnotes','inline and block KaTeX','syntax highlight','four Mermaid types','mermaid syntax auto-repair','mermaid bare-quote auto-repair','source toggle','fullscreen','SVG download','dark theme rerender','invalid diagram isolation','HTML sanitization','file switching','plugin disposal','chat mermaid rendering','chat streaming stability','chat no-double-render','chat bare-svg widget','plain code untouched','chat theme rebuild','doc mds-diagram widget','doc bare-svg widget','chat disposal'],status};
+const result = {passed:true,browser:await browser.version(),nativeSlot:registration.options.key,svgDiagrams:6,externalRequests:network.length,pageErrors:errors.length,checks:['GFM table','task lists','footnotes','inline and block KaTeX','syntax highlight','four Mermaid types','mermaid syntax auto-repair','mermaid bare-quote auto-repair','source toggle','fullscreen','SVG download','dark theme rerender','invalid diagram isolation','HTML sanitization','file switching','plugin disposal','chat fence slot registration','chat fence mermaid','chat fence streaming fallback','chat fence svg widget','chat fence meta title','chat fence reserved math passthrough','chat fence tex math','chat fence theme rerender','chat fence useTheme path','chat mermaid rendering','chat streaming stability','chat no-double-render','chat bare-svg widget','plain code untouched','chat theme rebuild','doc mds-diagram widget','doc bare-svg widget','chat disposal'],status};
 await writeFile(resolve(root,'test/artifacts/result.json'),JSON.stringify(result,null,2));
 console.log(JSON.stringify(result,null,2));
 await browser.close();

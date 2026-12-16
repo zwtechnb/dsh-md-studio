@@ -36,4 +36,6 @@
 .mds-math-pane .katex{display:inline-block;}
 .mds-math-pane .katex-display{display:block;margin:0.5em 0;}
 .mds-math-error{padding:12px;background:var(--dsw-alias-bg-layer-2,#f6f8fa);color:var(--dsw-alias-label-secondary,#57606a);font:13px/1.6 Consolas,monospace;white-space:pre-wrap;word-break:break-all;}
+.mds-fence-host{display:contents;}
+.mds-diagram>pre,.mds-fence-fallback{margin:0;padding:14px 16px;overflow:auto;background:var(--dsw-alias-bg-layer-2,#f6f8fa);font:13px/1.6 Consolas,monospace;white-space:pre;overflow-wrap:normal;}
 @media(max-width:500px){.mds-document{padding:12px;}.mds-toolbar{gap:4px;}.mds-toolbar button{padding:3px 6px;}}

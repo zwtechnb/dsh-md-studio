@@ -20,7 +20,7 @@ body:
     attributes:
       label: 版本信息
       description: 请填写 DSH 版本、插件版本和操作系统
-      placeholder: DSH 0.2.2-rc.5 / 插件 x.y.z / Windows 11
+      placeholder: DSH 0.3.0-rc.2 / 插件 x.y.z / Windows 11
     validations:
       required: true
   - type: textarea
